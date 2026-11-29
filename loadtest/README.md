@@ -87,35 +87,90 @@ Remove-Item Env:LOADTEST_PROFILE
 지금 `LogService`는 배치 안의 이벤트를 한 건씩 INSERT하고 트랜잭션이 없습니다.
 요청 하나에 DB 왕복 20번, 커넥션 대여·반납 20번이 일어납니다.
 
-**1. 빈 테스트 스택을 켭니다.** (`LOADTEST_PROFILE`이 꺼진 상태인지 확인)
+**1. 빈 테스트 스택을 켭니다.** (`LOADTEST_PROFILE`, `HIKARI_LOG_LEVEL`이 꺼진 상태인지 확인)
 
-**2. 서버 로그를 다른 창에 띄워 둡니다.** 30초마다 커넥션 풀 상태가 찍힙니다.
-
-```powershell
-docker logs -f chronos-server
-```
-
-`Pool stats (total=10, active=10, idle=0, waiting=37)`처럼 `waiting`이 쌓이면 풀이 모자란 것입니다.
-
-**3. 컨테이너 CPU·메모리를 또 다른 창에 띄워 둡니다.**
+**2. 컨테이너 CPU·메모리를 다른 창에 띄워 둡니다.**
 
 ```powershell
 docker stats
 ```
 
-**4. 부하를 겁니다.** 기본값은 가상 유저 50 → 100 → 200 → 400명으로 1분씩 올립니다.
+**3. 부하를 겁니다.** 기본값은 가상 유저 50 → 100 → 200 → 400명으로 1분씩 올립니다.
 
 ```powershell
 k6 run loadtest/ingest.js
 ```
 
-**5. 결과를 아래 표에 적습니다.** k6 요약에서 볼 값:
+**4. 결과를 아래 표에 적습니다.** k6 요약에서 볼 값:
 
 | k6 항목 | 뜻 |
 |---|---|
 | `http_reqs` 의 `/s` | 초당 요청 수. × 20 하면 초당 저장한 로그 수 |
 | `http_req_duration` 의 `p(95)` | 요청 95%가 이 시간 안에 끝남 |
 | `http_req_failed` | 실패율 |
+
+가상 유저는 쉬지 않고 보냅니다(`SLEEP=0`). 실제 클라는 15초에 한 번 보내므로,
+`요청/s × 15`가 "매번 20건을 꽉 채워 보내는 클라 몇 대 분량인가"입니다.
+
+## 커넥션 풀 들여다보기 (측정과 따로)
+
+요청이 DB 커넥션을 기다리는 모습을 눈으로 볼 때만 씁니다.
+풀 로그를 켜면, 풀이 꽉 찬 동안 커넥션을 기다리는 요청마다 한 줄씩 찍혀 초당 수천 줄이 됩니다.
+로그를 찍는 데 서버 CPU가 들기 때문에 **수치를 재는 실행에서는 켜지 않습니다.**
+
+**1. 풀 로그를 켜고 테스트 스택을 다시 올립니다.**
+
+```powershell
+$env:HIKARI_LOG_LEVEL = "DEBUG"
+```
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d
+```
+
+**2. 서버 로그를 다른 창에 띄웁니다.**
+
+```powershell
+docker logs -f --tail 20 chronos-server
+```
+
+**3. 짧게 부하를 겁니다.** 가상 유저 30명까지 30초.
+
+```powershell
+$env:STAGES = "30:30s"
+```
+
+```powershell
+k6 run loadtest/ingest.js
+```
+
+로그는 이렇게 읽습니다.
+
+```
+HikariPool-1 - Connection not added, stats (total=10/10, idle=0/10, active=10, waiting=22)
+```
+
+| 값 | 뜻 |
+|---|---|
+| `total=10/10` | 만들어 둔 커넥션 수 / 최대 풀 크기 |
+| `idle=0/10` | 놀고 있는 커넥션 수 / 유지하려는 최소 유휴 수 |
+| `active=10` | 지금 쿼리에 쓰이고 있는 커넥션 수 |
+| `waiting=22` | 커넥션이 날 때까지 줄 서 있는 요청 수 |
+
+- `Connection not added`는 에러가 아닙니다. 풀이 이미 최대라 커넥션을 더 만들지 않았다는 뜻입니다.
+- `waiting`도 실패가 아니라 줄입니다. 한 번의 대기가 30초(`connection-timeout` 기본값)를 넘으면
+  그때 에러가 나고, k6의 `http_req_failed`에 잡힙니다.
+- 톰캣 스레드가 200개라 `waiting`은 190 근처까지만 올라갑니다. 그 이상의 요청은 톰캣 앞에서 기다립니다.
+
+**4. 끝나면 끄고, 테스트 스택을 다시 올립니다.**
+
+```powershell
+Remove-Item Env:HIKARI_LOG_LEVEL, Env:STAGES
+```
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d
+```
 
 ## 2단계 — 병목을 고치고 같은 조건으로 다시
 
@@ -157,7 +212,7 @@ $env:BASE_URL = "http://<서버 IP>:8080"
 | `BASE_URL` | `http://localhost:8080` | k6. 요청 보낼 서버 |
 | `HIKARI_POOL_SIZE` | `10` | 서버. 커넥션 풀 크기 |
 | `TOMCAT_MAX_THREADS` | `200` | 서버. 요청 처리 스레드 수 |
-| `HIKARI_LOG_LEVEL` | `DEBUG` | 서버. 풀 상태 로그 |
+| `HIKARI_LOG_LEVEL` | `INFO` | 서버. `DEBUG`면 풀 상태 로그가 찍힘. 관찰할 때만 |
 | `LOADTEST_PROFILE` | (없음) | 서버. `local`이면 부팅 때 더미 적재 |
 | `SERVER_CPUS` / `SERVER_MEMORY` | `2` / `2g` | 서버 컨테이너 제한 |
 | `DB_CPUS` / `DB_MEMORY` | `2` / `2g` | DB 컨테이너 제한 |
@@ -168,4 +223,13 @@ $env:BASE_URL = "http://<서버 IP>:8080"
 
 | 날짜 | 단계 | 변경 내용 | 제한 (서버 / DB) | 풀 / 스레드 | 최대 VU | 요청/s | p95 | 실패율 | 메모 |
 |---|---|---|---|---|---|---|---|---|---|
-| | 1 | 기준선 | 2 CPU 2g / 2 CPU 2g | 10 / 200 | | | | | |
+| 2026-11-16 | 1 (참고) | 기준선. 풀 로그 DEBUG 켜짐, 더미 1.1만 건이 있는 DB | 2 CPU 2g / 2 CPU 2g | 10 / 200 | 400 | 122.8 | 3.21s | 0% | 처리량은 VU 35명 전에 이미 한계(약 130/s). 그 뒤로는 응답 시간만 늘어남. 서버 CPU 200% |
+| | 1 | 기준선 (풀 로그 끔, 빈 DB) | 2 CPU 2g / 2 CPU 2g | 10 / 200 | | | | | |
+
+### 대시보드 조회 시간
+
+로그가 쌓인 뒤 어드민 API가 얼마나 걸리는지. `curl`로 3번씩 잰 값입니다.
+
+| 날짜 | DB 상태 | `/stats/overview` | `/stats/floors` | 메모 |
+|---|---|---|---|---|
+| 2026-11-16 | 65만 건 (98%가 오늘), 인덱스는 PK뿐 | 2.0~4.5s | 1.8s | overview의 쿼리 8개가 모두 테이블 전체 스캔. 난이도별 집계 1.0s, 시간대별 0.4s, 최근 유저 0.3s |
