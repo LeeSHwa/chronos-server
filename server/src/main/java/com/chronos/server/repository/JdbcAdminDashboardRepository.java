@@ -30,7 +30,7 @@ import java.util.Optional;
  *
  * 스키마 이행 메모 (H2 → PostgreSQL):
  *  - timestamp 컬럼은 사라졌다. client_time(클라 시각, nullable) / server_time(수신 시각, NOT NULL)로 분리.
- *    집계·필터는 전부 server_time 기준이다. 클라 시계를 신뢰할 수 없고 NULL이 섞이지 않기 때문.
+ *    플레이 집계·필터는 EVENT_TIME(클라 시각 우선) 기준, 수집 상태·접속 중 판정은 server_time 기준이다.
  *  - payload가 JSONB라 LIKE를 쓸 수 없다. ->> 로 text를 뽑아 비교한다.
  *  - round가 VARCHAR로 바뀌었다. 숫자가 아닌 값도 들어올 수 있어 정렬 시 숫자 캐스팅을 조건부로 한다.
  *  - COUNT(CASE WHEN ...) 대신 PostgreSQL의 COUNT(*) FILTER (WHERE ...)를 쓴다.
@@ -61,6 +61,20 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
     private static final String ROUND_ORDER_DESC =
             "(CASE WHEN round ~ '^[0-9]+$' THEN round::int END) DESC NULLS FIRST, round DESC";
 
+    /**
+     * 이벤트가 실제로 일어난 시각. 플레이 집계·필터는 전부 이 값을 기준으로 한다.
+     *
+     * server_time(수신 시각)을 쓰면 안 되는 이유: 클라는 전송에 실패한 로그를 큐에 쌓았다가
+     * 연결되는 순간 한꺼번에 보낸다. 2026-11-29 서버 재오픈 때 8월부터 쌓인 로그 1,599건이
+     * 하루에 들어와, 수신 시각 기준 집계에서는 전부 그날 플레이한 것처럼 보였다.
+     *
+     * PostgreSQL의 LEAST는 NULL을 무시하므로 이 한 줄이 두 경우를 함께 처리한다.
+     *  - client_time이 NULL(클라가 안 보냄) → server_time
+     *  - client_time이 server_time보다 미래(클라 시계가 앞서 있음) → server_time.
+     *    로그는 만들어진 뒤에야 도착하므로 미래 시각은 시계 오류일 수밖에 없다.
+     */
+    private static final String EVENT_TIME = "LEAST(client_time, server_time)";
+
     /** payload 값이 정수 문자열일 때만 집계에 넣는다. 이상한 값 하나로 500이 나는 걸 막는다. */
     private static final String NUMERIC_GUARD = " ~ '^[0-9]+$'";
 
@@ -87,27 +101,27 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
                 SELECT COUNT(DISTINCT user_id)
                 FROM game_events
                 WHERE event_type = 'ACCOUNT_LOGIN'
-                  AND server_time >= ?
-                  AND server_time <  ?
-                """;
+                  AND %1$s >= ?
+                  AND %1$s <  ?
+                """.formatted(EVENT_TIME);
 
         // 관람객 수에 가장 가까운 값. userId는 기기 단위라 사람을 못 센다.
         String playsQuery = """
                 SELECT COUNT(DISTINCT run_id)
                 FROM game_events
                 WHERE run_id IS NOT NULL
-                  AND server_time >= ?
-                  AND server_time <  ?
-                """;
+                  AND %1$s >= ?
+                  AND %1$s <  ?
+                """.formatted(EVENT_TIME);
 
         String runsStartedQuery = """
                 SELECT COUNT(DISTINCT run_id)
                 FROM game_events
                 WHERE event_type = 'RUN_START'
                   AND run_id IS NOT NULL
-                  AND server_time >= ?
-                  AND server_time <  ?
-                """;
+                  AND %1$s >= ?
+                  AND %1$s <  ?
+                """.formatted(EVENT_TIME);
 
         // DISTINCT run_id: RUN_END가 여러 곳에서 호출돼 중복 적재돼도 판 수는 한 번만 센다.
         String runsClearedQuery = """
@@ -116,30 +130,31 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
                 WHERE event_type = 'RUN_END'
                   AND payload ->> 'result' = 'WIN'
                   AND run_id IS NOT NULL
-                  AND server_time >= ?
-                  AND server_time <  ?
-                """;
+                  AND %1$s >= ?
+                  AND %1$s <  ?
+                """.formatted(EVENT_TIME);
 
+        // ::date / EXTRACT(HOUR) 는 DB 세션 타임존(= JVM 기본, 컨테이너 TZ)으로 자른다.
         String dauSeriesQuery = """
-                SELECT server_time::date       AS d,
+                SELECT (%1$s)::date            AS d,
                        COUNT(DISTINCT user_id) AS dau
                 FROM game_events
                 WHERE event_type = 'ACCOUNT_LOGIN'
-                  AND server_time >= ?
+                  AND %1$s >= ?
                 GROUP BY d
                 ORDER BY d
-                """;
+                """.formatted(EVENT_TIME);
 
         String hourlyQuery = """
-                SELECT EXTRACT(HOUR FROM server_time)::int AS h,
-                       COUNT(DISTINCT run_id)              AS plays,
-                       COUNT(*)                            AS events
+                SELECT EXTRACT(HOUR FROM %1$s)::int AS h,
+                       COUNT(DISTINCT run_id)       AS plays,
+                       COUNT(*)                     AS events
                 FROM game_events
-                WHERE server_time >= ?
-                  AND server_time <  ?
+                WHERE %1$s >= ?
+                  AND %1$s <  ?
                 GROUP BY h
                 ORDER BY h
-                """;
+                """.formatted(EVENT_TIME);
 
         // difficulty는 런 시작 시 확정돼 런 내내 불변이라 run_id 단위 집계가 안전하다.
         // 클라는 대문자("LIMITED"), 더미는 파스칼("Limited")로 보내므로 upper()로 합친다.
@@ -152,22 +167,25 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
                 FROM game_events
                 WHERE difficulty IS NOT NULL
                   AND run_id IS NOT NULL
-                  AND server_time >= ?
-                  AND server_time <  ?
+                  AND %1$s >= ?
+                  AND %1$s <  ?
                 GROUP BY upper(difficulty)
                 ORDER BY plays DESC
-                """;
+                """.formatted(EVENT_TIME);
 
+        // last_seen(마지막 플레이)은 EVENT_TIME, 접속 중 판정은 last_received(마지막 수신)로 한다.
+        // 큐에 쌓였던 옛 로그가 방금 들어왔어도 지금 연결돼 있다는 사실은 맞기 때문이다.
         String recentUsersQuery = """
                 SELECT user_id,
-                       MAX(server_time)       AS last_seen,
+                       MAX(%1$s)              AS last_seen,
+                       MAX(server_time)       AS last_received,
                        COUNT(DISTINCT run_id) FILTER (WHERE event_type = 'RUN_START') AS run_count
                 FROM game_events
                 WHERE user_id IS NOT NULL
                 GROUP BY user_id
                 ORDER BY last_seen DESC
                 LIMIT 10
-                """;
+                """.formatted(EVENT_TIME);
 
         long dauToday = count(dauQuery, startOfToday, startOfTomorrow);
         long playsToday = count(playsQuery, startOfToday, startOfTomorrow);
@@ -202,12 +220,12 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
 
         List<OverviewDto.RecentUser> recentUsers = jdbc.query(recentUsersQuery,
                 (rs, n) -> {
-                    LocalDateTime lastSeen = localTime(rs, "last_seen");
+                    LocalDateTime lastReceived = localTime(rs, "last_received");
                     return new OverviewDto.RecentUser(
                             String.valueOf(rs.getLong("user_id")),
-                            lastSeen,
+                            localTime(rs, "last_seen"),
                             rs.getLong("run_count"),
-                            lastSeen != null && lastSeen.isAfter(onlineCutoff.toLocalDateTime())
+                            lastReceived != null && lastReceived.isAfter(onlineCutoff.toLocalDateTime())
                     );
                 }
         );
@@ -238,9 +256,9 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
                 FROM game_events
                 WHERE event_type = 'RUN_START'
                   AND run_id IS NOT NULL
-                  AND server_time >= ?
-                  AND server_time <  ?
-                """;
+                  AND %1$s >= ?
+                  AND %1$s <  ?
+                """.formatted(EVENT_TIME);
 
         String totalRunsByDifficultyQuery = """
                 SELECT upper(difficulty)      AS diff,
@@ -249,10 +267,10 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
                 WHERE event_type = 'RUN_START'
                   AND run_id IS NOT NULL
                   AND difficulty IS NOT NULL
-                  AND server_time >= ?
-                  AND server_time <  ?
+                  AND %1$s >= ?
+                  AND %1$s <  ?
                 GROUP BY upper(difficulty)
-                """;
+                """.formatted(EVENT_TIME);
 
         long totalRuns = count(totalRunsQuery, fromTs, toTs);
 
@@ -312,8 +330,8 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
                       AND run_id IS NOT NULL
                       AND floor   IS NOT NULL
                       AND round   IS NOT NULL
-                      AND server_time >= ?
-                      AND server_time <  ?
+                      AND %6$s >= ?
+                      AND %6$s <  ?
                       %2$s
                     GROUP BY run_id, floor, round, upper(difficulty)
                 )
@@ -335,7 +353,8 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
                 difficultyFilter,
                 difficultySelect,
                 difficultyGroup,
-                ROUND_ORDER
+                ROUND_ORDER,
+                EVENT_TIME
         );
     }
 
@@ -372,14 +391,14 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
         String q = """
                 SELECT user_id,
                        COUNT(DISTINCT run_id) FILTER (WHERE event_type = 'RUN_START') AS run_count,
-                       MAX(server_time)                                               AS last_seen_at
+                       MAX(%s)                                                        AS last_seen_at
                 FROM game_events
                 WHERE user_id IS NOT NULL
                   AND CAST(user_id AS VARCHAR) LIKE ?
                 GROUP BY user_id
                 ORDER BY last_seen_at DESC
                 LIMIT 50
-                """;
+                """.formatted(EVENT_TIME);
 
         List<UserSearchDto.Hit> hits = jdbc.query(q,
                 (rs, n) -> new UserSearchDto.Hit(
@@ -395,7 +414,7 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
     @Override
     public Optional<UserSummaryDto> getUserSummary(long userId) {
         String summaryQuery = """
-                SELECT MAX(server_time)                                              AS last_seen_at,
+                SELECT MAX(%s)                                                       AS last_seen_at,
                        COUNT(DISTINCT run_id) FILTER (WHERE event_type = 'RUN_START') AS total_runs,
                        COUNT(DISTINCT run_id) FILTER (WHERE event_type = 'RUN_END')   AS run_ends,
                        COUNT(DISTINCT run_id) FILTER (
@@ -403,7 +422,7 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
                        )                                                              AS wins
                 FROM game_events
                 WHERE user_id = ?
-                """;
+                """.formatted(EVENT_TIME);
 
         UserSummaryDto dto = jdbc.queryForObject(summaryQuery, (rs, n) -> {
             LocalDateTime lastSeenAt = localTime(rs, "last_seen_at");
@@ -528,6 +547,7 @@ public class JdbcAdminDashboardRepository implements AdminDashboardRepository {
 
     @Override
     public ServerStatusDto.Collection getCollectionStats() {
+        // 수집 상태는 "서버가 언제 받았나"를 묻는 것이라 EVENT_TIME이 아니라 server_time 기준이다.
         String q = """
                 SELECT MAX(server_time) AS last_event_at,
                        COUNT(*) FILTER (WHERE server_time >= ? AND server_time < ?) AS events_today,
