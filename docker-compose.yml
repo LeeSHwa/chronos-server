@@ -41,6 +41,11 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/chronos
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      # 집계의 "하루"와 "몇 시"를 한국 시간으로 자른다. 없으면 컨테이너 기본값인 UTC가 되어
+      # 오전 9시 이전 플레이가 전날로, 시간대별 차트가 9시간 밀려서 잡힌다.
+      # JVM이 이 값을 기본 타임존으로 읽고, pgjdbc가 DB 세션 타임존도 같은 값으로 맞춘다.
+      # 어드민 API가 내려주는 시각(타임존 없는 로컬 시각)도 이 기준이다.
+      TZ: Asia/Seoul
     depends_on:
       postgres:
         condition: service_healthy
