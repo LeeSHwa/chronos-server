@@ -43,8 +43,9 @@ server/bin/
 backup*.sql
 *.log
 pending_logs.ndjson
-# 인덱스 실험용 DB 덤프 (수십 MB)
+# DB 덤프. 실험용(수십 MB)과 운영 서버에서 떠 온 실제 데이터(개인 기기 id 포함)
 loadtest/data/
+db_volume_archive/
 *.dump
 
 # ─────────────────────────────────────────────

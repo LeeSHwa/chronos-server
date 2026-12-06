@@ -256,6 +256,80 @@ docker exec chronos-postgres pg_restore -U postgres -d chronos --clean --if-exis
 docker exec chronos-postgres psql -U postgres -d chronos -c "ANALYZE game_events;"
 ```
 
+## 인덱스 실험 — 측정
+
+"실험 데이터 고정"을 마친 상태에서 시작합니다. 명령은 전부 저장소 루트 기준입니다.
+
+### 1. 조회 쪽: 쿼리별 DB 시간
+
+어드민 API가 쓰는 쿼리 18개를 `EXPLAIN (ANALYZE, BUFFERS)`로 돌립니다. 읽는 법은 `explain-queries.sql` 맨 위 주석에 있습니다.
+**두 번 돌리고 두 번째 결과를 씁니다.** 첫 번째는 디스크에서 읽느라 느리게 나옵니다.
+
+```powershell
+docker cp loadtest/explain-queries.sql chronos-postgres:/tmp/explain-queries.sql
+```
+
+```powershell
+docker exec chronos-postgres psql -U postgres -d chronos -f /tmp/explain-queries.sql -o /tmp/explain.txt
+```
+
+```powershell
+New-Item -ItemType Directory -Force loadtest/results
+```
+
+```powershell
+docker cp chronos-postgres:/tmp/explain.txt loadtest/results/explain-0-before.txt
+```
+
+쿼리 이름과 실행 시간만 모아 봅니다.
+
+```powershell
+Select-String -Path loadtest/results/explain-0-before.txt -Pattern "=====|Execution Time"
+```
+
+### 2. 조회 쪽: API 응답 시간
+
+```powershell
+powershell -ExecutionPolicy Bypass -File loadtest/measure-api.ps1
+```
+
+### 3. 인덱스를 하나씩 넣고 1·2를 다시
+
+한 번에 하나씩 넣어야 어느 인덱스가 어디에 효과를 냈는지 갈라 볼 수 있습니다.
+`\timing`은 만드는 데 걸린 시간을 보여줍니다. 넣은 뒤에는 결과 파일 이름의 번호를 올려 저장합니다(`explain-1-...txt`).
+
+```powershell
+docker exec chronos-postgres psql -U postgres -d chronos -c "\timing on" -c "CREATE INDEX idx_ge_client_time ON game_events (client_time);" -c "ANALYZE game_events;"
+```
+
+후보와 가설:
+
+| 순서 | 인덱스 | 기대 |
+|---|---|---|
+| 1 | `(client_time)` | **효과 없음.** 쿼리 조건이 `LEAST(client_time, server_time)`라 컬럼 인덱스를 못 씀. 일부러 넣어 Seq Scan이 그대로인 걸 확인 |
+| 2 | `((LEAST(client_time, server_time)))` | 오늘·최근 7일 같은 시간 범위 쿼리 |
+| 3 | `(user_id, id)` | 유저 요약·최고 도달·평균 런 시간·이벤트 목록 |
+| 4 | `(event_type, (LEAST(client_time, server_time)))` | 이벤트 종류 + 시간 범위 (런 시작 수, DAU) — 2번과 비교 |
+| 5 | `(server_time)` | 수집 상태의 "오늘 받은 건수" (같은 쿼리의 전체 건수는 그대로 전체 스캔) |
+
+인덱스로 안 되는 쿼리: 최근 유저 10명(유저 전체를 묶어야 함), 유저 검색(`CAST ... LIKE`), 전체 건수(`COUNT(*)`).
+
+인덱스 크기:
+
+```powershell
+docker exec chronos-postgres psql -U postgres -d chronos -c "\di+ game_events*"
+```
+
+인덱스를 지우고 처음으로 돌아가려면 "되살리기"를 합니다.
+
+### 4. 쓰기 쪽: 인덱스가 있을 때 수집 처리량
+
+1단계 기준선과 조건을 맞춥니다. 빈 DB에 인덱스만 먼저 만든 뒤 같은 k6 명령을 돌립니다.
+
+1. "테스트 데이터 비우기"로 볼륨을 지우고 테스트 스택을 켭니다. `Started Application`을 확인합니다.
+2. 최종으로 고른 인덱스를 3번의 `CREATE INDEX` 명령으로 만듭니다. 빈 테이블이라 바로 끝납니다.
+3. `k6 run loadtest/ingest.js` 결과를 1단계 기준선과 비교해 결과 표에 적습니다.
+
 ## 실험 손잡이
 
 | 환경변수 | 기본값 | 대상 |
