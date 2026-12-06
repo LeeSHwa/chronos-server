@@ -89,6 +89,14 @@ Remove-Item Env:LOADTEST_PROFILE
 
 **1. 빈 테스트 스택을 켭니다.** (`LOADTEST_PROFILE`, `HIKARI_LOG_LEVEL`이 꺼진 상태인지 확인)
 
+서버가 다 뜬 뒤에 k6를 시작합니다. `up -d`는 컨테이너가 켜지면 바로 끝나지만 Spring이 준비되는 데는 6초쯤 더 걸립니다.
+그 사이에 쏘면 연결이 거절돼 실패가 순식간에 수천 건 쌓입니다(12/6 첫 시도에서 실패율 54%).
+아래 로그에 `Started Application`이 보이면 `Ctrl+C`로 빠져나옵니다. 서버는 계속 돕니다.
+
+```powershell
+docker logs -f chronos-server
+```
+
 **2. 컨테이너 CPU·메모리를 다른 창에 띄워 둡니다.**
 
 ```powershell
@@ -202,6 +210,52 @@ $env:SERVER_CPUS = "1"; $env:SERVER_MEMORY = "1g"; $env:DB_CPUS = "1"; $env:DB_M
 $env:BASE_URL = "http://<서버 IP>:8080"
 ```
 
+## 인덱스 실험 — 실험 데이터 고정
+
+인덱스 전후를 **똑같은 데이터**로 비교하려고, 한 번 만든 데이터를 파일로 떠 두고 매번 되살립니다.
+
+**1. 빈 테스트 스택에서 k6를 기본값으로 한 번 돌립니다.** (12/6 기준 약 148만 건. 이 실행이 곧 1단계 기준선입니다)
+
+**2. 로그 시각을 지난 30일에 흩어 둡니다.** 이유와 방법은 `spread-time.sql` 주석 참고.
+
+```powershell
+docker cp loadtest/spread-time.sql chronos-postgres:/tmp/spread-time.sql
+```
+
+```powershell
+docker exec chronos-postgres psql -U postgres -d chronos -f /tmp/spread-time.sql
+```
+
+**3. 떠 둡니다.** (`loadtest/data/`는 git에 올라가지 않음)
+
+```powershell
+docker exec chronos-postgres pg_dump -U postgres -d chronos -Fc -f /tmp/seed.dump
+```
+
+```powershell
+New-Item -ItemType Directory -Force loadtest/data
+```
+
+```powershell
+docker cp chronos-postgres:/tmp/seed.dump loadtest/data/seed.dump
+```
+
+⚠️ `pg_dump ... > 파일`로 받지 않습니다. Windows PowerShell 5.1의 `>`는 출력을 UTF-16 텍스트로 바꿔 써서 바이너리 덤프가 깨집니다.
+
+**되살리기** — 측정 전마다. `--clean`이 테이블을 지우고 다시 만들므로 그사이 넣은 인덱스도 같이 사라집니다.
+
+```powershell
+docker cp loadtest/data/seed.dump chronos-postgres:/tmp/seed.dump
+```
+
+```powershell
+docker exec chronos-postgres pg_restore -U postgres -d chronos --clean --if-exists /tmp/seed.dump
+```
+
+```powershell
+docker exec chronos-postgres psql -U postgres -d chronos -c "ANALYZE game_events;"
+```
+
 ## 실험 손잡이
 
 | 환경변수 | 기본값 | 대상 |
@@ -224,7 +278,7 @@ $env:BASE_URL = "http://<서버 IP>:8080"
 | 날짜 | 단계 | 변경 내용 | 제한 (서버 / DB) | 풀 / 스레드 | 최대 VU | 요청/s | p95 | 실패율 | 메모 |
 |---|---|---|---|---|---|---|---|---|---|
 | 2026-11-16 | 1 (참고) | 기준선. 풀 로그 DEBUG 켜짐, 더미 1.1만 건이 있는 DB | 2 CPU 2g / 2 CPU 2g | 10 / 200 | 400 | 122.8 | 3.21s | 0% | 처리량은 VU 35명 전에 이미 한계(약 130/s). 그 뒤로는 응답 시간만 늘어남. 서버 CPU 200% |
-| | 1 | 기준선 (풀 로그 끔, 빈 DB) | 2 CPU 2g / 2 CPU 2g | 10 / 200 | | | | | |
+| 2026-12-06 | 1 | 기준선 (풀 로그 끔, 빈 DB). 인덱스는 PK뿐, 이벤트 한 건씩 INSERT | 2 CPU 2g / 2 CPU 2g | 10 / 200 | 400 | 284.6 | 1.44s | 0% | 요청 7.4만 = 로그 148만 건(테이블 900MB). 평균 500ms, 중간값 334ms, 최대 4.23s. 풀 로그를 끄니 11/16(122.8/s)보다 2.3배. 이 DB를 인덱스 실험 데이터로 씀 |
 
 ### 대시보드 조회 시간
 

@@ -238,14 +238,26 @@
     });
   }
 
+  /** 클라 시각과 수신 시각의 차이 → " (3일 늦게 도착)". 1분 미만은 정상 배치 지연이라 생략. */
+  function lateLabel(clientTime, serverTime) {
+    const diff = Math.floor((F.parseTime(serverTime) - F.parseTime(clientTime)) / 1000);
+    if (Number.isNaN(diff) || diff < 60) return '';
+    if (diff < 3600)  return ` (${Math.floor(diff / 60)}분 늦게 도착)`;
+    if (diff < 86400) return ` (${Math.floor(diff / 3600)}시간 늦게 도착)`;
+    return ` (${Math.floor(diff / 86400)}일 늦게 도착)`;
+  }
+
   function rowHtml(e) {
     const badge = EVENT_BADGE[e.eventType] ?? 'bg-surface-600 text-slate-400';
     const floor = (e.floor != null && e.round != null) ? `${e.floor}-${e.round}` : '—';
 
-    // 서버 수신 시각을 표시하고 클라 시각은 툴팁에 둔다.
-    // 둘이 크게 벌어지면 전송이 밀리고 있다는 뜻이다(배치 주기 15초라 십수 초 차이는 정상).
-    const shown = e.serverTime ?? e.clientTime;
-    const tip = e.clientTime ? `클라 시각: ${F.datetime(e.clientTime)}` : '클라 시각 없음';
+    // 실제로 일어난 시각(클라 시각)을 표시하고 서버 수신 시각은 툴팁에 둔다.
+    // 클라는 못 보낸 로그를 큐에 쌓았다가 연결되면 한꺼번에 보내므로, 수신 시각은 플레이 시각이 아니다.
+    // 둘이 크게 벌어지면 늦게 도착한 로그다(배치 주기 15초라 십수 초 차이는 정상).
+    const shown = e.clientTime ?? e.serverTime;
+    const tip = e.clientTime
+      ? `서버 수신: ${F.datetime(e.serverTime)}${lateLabel(e.clientTime, e.serverTime)}`
+      : '클라 시각 없음 (서버 수신 시각 표시)';
 
     const detail = buildDetailHtml(e.payload || {});
 
