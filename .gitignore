@@ -43,6 +43,9 @@ server/bin/
 backup*.sql
 *.log
 pending_logs.ndjson
+# 인덱스 실험용 DB 덤프 (수십 MB)
+loadtest/data/
+*.dump
 
 # ─────────────────────────────────────────────
 # OS
