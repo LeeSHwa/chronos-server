@@ -1,0 +1,494 @@
+기준 오늘: 2026-12-06 00:00:00+09 ~ 2026-12-07 00:00:00+09 / 유저: -7303229082110771167 / 검색어: -730%
+
+===== overview.dau =====
+                                                                                                                           QUERY PLAN                                                                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=8.30..8.31 rows=1 width=8) (actual time=0.026..0.026 rows=1 loops=1)
+   Buffers: shared hit=4 read=2
+   ->  Sort  (cost=8.29..8.30 rows=1 width=8) (actual time=0.024..0.024 rows=0 loops=1)
+         Sort Key: user_id
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=4 read=2
+         ->  Index Scan using idx_ge_type_event_time on game_events  (cost=0.43..8.28 rows=1 width=8) (actual time=0.016..0.016 rows=0 loops=1)
+               Index Cond: (((event_type)::text = 'ACCOUNT_LOGIN'::text) AND (LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+               Buffers: shared hit=1 read=2
+ Planning:
+   Buffers: shared hit=25 read=6
+ Planning Time: 0.122 ms
+ Execution Time: 0.097 ms
+(13 rows)
+
+
+===== overview.plays =====
+                                                                                                      QUERY PLAN                                                                                                      
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=56926.33..56926.34 rows=1 width=8) (actual time=55.542..55.544 rows=1 loops=1)
+   Buffers: shared hit=928 read=12222
+   ->  Sort  (cost=56816.61..56871.47 rows=21945 width=8) (actual time=53.355..54.059 rows=22707 loops=1)
+         Sort Key: run_id
+         Sort Method: quicksort  Memory: 769kB
+         Buffers: shared hit=928 read=12222
+         ->  Bitmap Heap Scan on game_events  (cost=337.36..55234.20 rows=21945 width=8) (actual time=4.016..51.432 rows=22707 loops=1)
+               Recheck Cond: ((LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+               Filter: (run_id IS NOT NULL)
+               Heap Blocks: exact=13119
+               Buffers: shared hit=928 read=12222
+               ->  Bitmap Index Scan on idx_ge_event_time  (cost=0.00..331.88 rows=21945 width=0) (actual time=2.688..2.689 rows=22707 loops=1)
+                     Index Cond: ((LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                     Buffers: shared hit=3 read=28
+ Planning:
+   Buffers: shared hit=11
+ Planning Time: 0.055 ms
+ Execution Time: 55.644 ms
+(18 rows)
+
+
+===== overview.runs_started =====
+                                                                                                                            QUERY PLAN                                                                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=5347.21..5347.22 rows=1 width=8) (actual time=1.930..1.931 rows=1 loops=1)
+   Buffers: shared hit=1198 read=256
+   ->  Sort  (cost=5340.07..5343.64 rows=1428 width=8) (actual time=1.815..1.862 rows=1476 loops=1)
+         Sort Key: run_id
+         Sort Method: quicksort  Memory: 49kB
+         Buffers: shared hit=1198 read=256
+         ->  Bitmap Heap Scan on game_events  (cost=38.63..5265.24 rows=1428 width=8) (actual time=0.242..1.648 rows=1476 loops=1)
+               Recheck Cond: (((event_type)::text = 'RUN_START'::text) AND (LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+               Filter: (run_id IS NOT NULL)
+               Heap Blocks: exact=1444
+               Buffers: shared hit=1198 read=256
+               ->  Bitmap Index Scan on idx_ge_type_event_time  (cost=0.00..38.28 rows=1428 width=0) (actual time=0.130..0.130 rows=1476 loops=1)
+                     Index Cond: (((event_type)::text = 'RUN_START'::text) AND (LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                     Buffers: shared read=10
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 0.097 ms
+ Execution Time: 1.948 ms
+(18 rows)
+
+
+===== overview.runs_cleared =====
+                                                                                                                           QUERY PLAN                                                                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=5441.44..5441.45 rows=1 width=8) (actual time=1.478..1.479 rows=1 loops=1)
+   Buffers: shared hit=1429 read=41
+   ->  Sort  (cost=5441.41..5441.42 rows=7 width=8) (actual time=1.447..1.459 rows=380 loops=1)
+         Sort Key: run_id
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=1429 read=41
+         ->  Bitmap Heap Scan on game_events  (cost=38.88..5441.31 rows=7 width=8) (actual time=0.280..1.414 rows=380 loops=1)
+               Recheck Cond: (((event_type)::text = 'RUN_END'::text) AND (LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+               Filter: ((run_id IS NOT NULL) AND ((payload ->> 'result'::text) = 'WIN'::text))
+               Rows Removed by Filter: 1092
+               Heap Blocks: exact=1462
+               Buffers: shared hit=1429 read=41
+               ->  Bitmap Index Scan on idx_ge_type_event_time  (cost=0.00..38.88 rows=1476 width=0) (actual time=0.124..0.125 rows=1472 loops=1)
+                     Index Cond: (((event_type)::text = 'RUN_END'::text) AND (LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                     Buffers: shared hit=1 read=7
+ Planning:
+   Buffers: shared hit=8
+ Planning Time: 0.077 ms
+ Execution Time: 1.495 ms
+(19 rows)
+
+
+===== overview.dau_series =====
+                                                                              QUERY PLAN                                                                              
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=8.30..8.32 rows=1 width=12) (actual time=0.023..0.023 rows=0 loops=1)
+   Group Key: ((LEAST(client_time, server_time))::date)
+   Buffers: shared hit=4 read=2
+   ->  Sort  (cost=8.30..8.30 rows=1 width=12) (actual time=0.022..0.022 rows=0 loops=1)
+         Sort Key: ((LEAST(client_time, server_time))::date), user_id
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=4 read=2
+         ->  Index Scan using idx_ge_type_event_time on game_events  (cost=0.43..8.29 rows=1 width=12) (actual time=0.013..0.013 rows=0 loops=1)
+               Index Cond: (((event_type)::text = 'ACCOUNT_LOGIN'::text) AND (LEAST(client_time, server_time) >= '2026-11-23 00:00:00+09'::timestamp with time zone))
+               Buffers: shared hit=1 read=2
+ Planning:
+   Buffers: shared hit=14
+ Planning Time: 0.094 ms
+ Execution Time: 0.042 ms
+(14 rows)
+
+
+===== overview.hourly =====
+                                                                                                      QUERY PLAN                                                                                                      
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=56981.20..57584.68 rows=21945 width=20) (actual time=25.604..27.506 rows=11 loops=1)
+   Group Key: ((EXTRACT(hour FROM LEAST(client_time, server_time)))::integer)
+   Buffers: shared hit=10531 read=2622
+   ->  Sort  (cost=56981.20..57036.06 rows=21945 width=12) (actual time=25.380..26.127 rows=22707 loops=1)
+         Sort Key: ((EXTRACT(hour FROM LEAST(client_time, server_time)))::integer), run_id
+         Sort Method: quicksort  Memory: 1655kB
+         Buffers: shared hit=10531 read=2622
+         ->  Bitmap Heap Scan on game_events  (cost=337.36..55398.79 rows=21945 width=12) (actual time=3.546..20.869 rows=22707 loops=1)
+               Recheck Cond: ((LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+               Heap Blocks: exact=13119
+               Buffers: shared hit=10528 read=2622
+               ->  Bitmap Index Scan on idx_ge_event_time  (cost=0.00..331.88 rows=21945 width=0) (actual time=2.274..2.275 rows=22707 loops=1)
+                     Index Cond: ((LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                     Buffers: shared hit=3 read=28
+ Planning:
+   Buffers: shared hit=20
+ Planning Time: 0.052 ms
+ Execution Time: 27.692 ms
+(18 rows)
+
+
+===== overview.difficulty =====
+                                                                                                            QUERY PLAN                                                                                                            
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=61710.29..61710.30 rows=4 width=48) (actual time=36.026..39.114 rows=4 loops=1)
+   Sort Key: (count(DISTINCT run_id)) DESC
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=13182, temp read=1485 written=1486
+   ->  GroupAggregate  (cost=58825.17..61710.25 rows=4 width=48) (actual time=29.817..39.105 rows=4 loops=1)
+         Group Key: (upper((difficulty)::text))
+         Buffers: shared hit=13182, temp read=1485 written=1486
+         ->  Gather Merge  (cost=58825.17..61381.03 rows=21945 width=540) (actual time=27.702..36.986 rows=22707 loops=1)
+               Workers Planned: 2
+               Workers Launched: 2
+               Buffers: shared hit=13182, temp read=1485 written=1486
+               ->  Sort  (cost=57825.15..57848.01 rows=9144 width=540) (actual time=23.244..24.489 rows=7569 loops=3)
+                     Sort Key: (upper((difficulty)::text)), run_id
+                     Sort Method: external merge  Disk: 4264kB
+                     Buffers: shared hit=13182, temp read=1485 written=1486
+                     Worker 0:  Sort Method: external merge  Disk: 3808kB
+                     Worker 1:  Sort Method: external merge  Disk: 3808kB
+                     ->  Parallel Bitmap Heap Scan on game_events  (cost=337.36..55001.03 rows=9144 width=540) (actual time=3.898..13.749 rows=7569 loops=3)
+                           Recheck Cond: ((LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                           Filter: ((difficulty IS NOT NULL) AND (run_id IS NOT NULL))
+                           Heap Blocks: exact=5044
+                           Buffers: shared hit=13150
+                           ->  Bitmap Index Scan on idx_ge_event_time  (cost=0.00..331.88 rows=21945 width=0) (actual time=3.877..3.877 rows=22707 loops=1)
+                                 Index Cond: ((LEAST(client_time, server_time) >= '2026-12-06 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                                 Buffers: shared hit=31
+ Planning:
+   Buffers: shared hit=21 read=4
+ Planning Time: 0.165 ms
+ Execution Time: 39.788 ms
+(29 rows)
+
+
+===== overview.recent_users =====
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=391584.68..391584.71 rows=10 width=32) (actual time=670.194..675.562 rows=10 loops=1)
+   Buffers: shared hit=16152 read=94831, temp read=9742 written=9776
+   ->  Sort  (cost=391584.68..391585.66 rows=392 width=32) (actual time=665.971..671.338 rows=10 loops=1)
+         Sort Key: (max(LEAST(client_time, server_time))) DESC
+         Sort Method: top-N heapsort  Memory: 26kB
+         Buffers: shared hit=16152 read=94831, temp read=9742 written=9776
+         ->  GroupAggregate  (cost=196554.26..391576.21 rows=392 width=32) (actual time=363.635..671.152 rows=400 loops=1)
+               Group Key: user_id
+               Buffers: shared hit=16149 read=94831, temp read=9742 written=9776
+               ->  Gather Merge  (cost=196554.26..369321.22 rows=1483405 width=43) (actual time=361.576..576.662 rows=1479940 loops=1)
+                     Workers Planned: 2
+                     Workers Launched: 2
+                     Buffers: shared hit=16149 read=94831, temp read=9742 written=9776
+                     ->  Sort  (cost=195554.24..197099.45 rows=618085 width=43) (actual time=349.831..391.742 rows=493313 loops=3)
+                           Sort Key: user_id, run_id
+                           Sort Method: external merge  Disk: 27624kB
+                           Buffers: shared hit=16149 read=94831, temp read=9742 written=9776
+                           Worker 0:  Sort Method: external merge  Disk: 25760kB
+                           Worker 1:  Sort Method: external merge  Disk: 24552kB
+                           ->  Parallel Seq Scan on game_events  (cost=0.00..117086.85 rows=618085 width=43) (actual time=2.447..153.933 rows=493313 loops=3)
+                                 Filter: (user_id IS NOT NULL)
+                                 Buffers: shared hit=16075 read=94831
+ Planning Time: 0.092 ms
+ JIT:
+   Functions: 16
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 0.676 ms, Inlining 0.000 ms, Optimization 0.520 ms, Emission 11.003 ms, Total 12.198 ms
+ Execution Time: 689.612 ms
+(28 rows)
+
+
+===== floors.total_runs =====
+                                                                                                                            QUERY PLAN                                                                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=54838.73..54838.74 rows=1 width=8) (actual time=43.037..43.038 rows=1 loops=1)
+   Buffers: shared hit=3245 read=13649
+   ->  Sort  (cost=54735.21..54786.97 rows=20704 width=8) (actual time=41.753..42.323 rows=20408 loops=1)
+         Sort Key: run_id
+         Sort Method: quicksort  Memory: 769kB
+         Buffers: shared hit=3245 read=13649
+         ->  Bitmap Heap Scan on game_events  (cost=512.40..53250.98 rows=20704 width=8) (actual time=5.595..39.796 rows=20408 loops=1)
+               Recheck Cond: (((event_type)::text = 'RUN_START'::text) AND (LEAST(client_time, server_time) >= '2026-11-30 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+               Filter: (run_id IS NOT NULL)
+               Heap Blocks: exact=16790
+               Buffers: shared hit=3245 read=13649
+               ->  Bitmap Index Scan on idx_ge_type_event_time  (cost=0.00..507.23 rows=20704 width=0) (actual time=3.736..3.737 rows=20408 loops=1)
+                     Index Cond: (((event_type)::text = 'RUN_START'::text) AND (LEAST(client_time, server_time) >= '2026-11-30 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                     Buffers: shared hit=9 read=95
+ Planning:
+   Buffers: shared hit=4
+ Planning Time: 0.112 ms
+ Execution Time: 43.067 ms
+(18 rows)
+
+
+===== floors.total_runs_by_difficulty =====
+                                                                                                                            QUERY PLAN                                                                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ GroupAggregate  (cost=54786.97..54942.30 rows=4 width=40) (actual time=36.352..37.640 rows=4 loops=1)
+   Group Key: (upper((difficulty)::text))
+   Buffers: shared hit=11369 read=5525
+   ->  Sort  (cost=54786.97..54838.73 rows=20704 width=40) (actual time=35.906..36.512 rows=20408 loops=1)
+         Sort Key: (upper((difficulty)::text)), run_id
+         Sort Method: quicksort  Memory: 1646kB
+         Buffers: shared hit=11369 read=5525
+         ->  Bitmap Heap Scan on game_events  (cost=512.40..53302.74 rows=20704 width=40) (actual time=3.536..26.065 rows=20408 loops=1)
+               Recheck Cond: (((event_type)::text = 'RUN_START'::text) AND (LEAST(client_time, server_time) >= '2026-11-30 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+               Filter: ((run_id IS NOT NULL) AND (difficulty IS NOT NULL))
+               Heap Blocks: exact=16790
+               Buffers: shared hit=11369 read=5525
+               ->  Bitmap Index Scan on idx_ge_type_event_time  (cost=0.00..507.23 rows=20704 width=0) (actual time=1.713..1.713 rows=20408 loops=1)
+                     Index Cond: (((event_type)::text = 'RUN_START'::text) AND (LEAST(client_time, server_time) >= '2026-11-30 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                     Buffers: shared hit=1 read=103
+ Planning:
+   Buffers: shared hit=4
+ Planning Time: 0.114 ms
+ Execution Time: 37.831 ms
+(19 rows)
+
+
+===== floors.rows =====
+                                                                                                                                                                                          QUERY PLAN                                                                                                                                                                                           
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=196360.19..196389.47 rows=11714 width=154) (actual time=455.351..459.986 rows=9 loops=1)
+   Sort Key: game_events.floor, (CASE WHEN ((game_events.round)::text ~ '^[0-9]+$'::text) THEN (game_events.round)::integer ELSE NULL::integer END), game_events.round
+   Sort Method: quicksort  Memory: 25kB
+   Buffers: shared hit=16246 read=94764, temp read=17963 written=18000
+   ->  HashAggregate  (cost=195275.71..195568.56 rows=11714 width=154) (actual time=455.304..459.972 rows=9 loops=1)
+         Group Key: game_events.floor, game_events.round
+         Batches: 1  Memory Usage: 409kB
+         Buffers: shared hit=16246 read=94764, temp read=17963 written=18000
+         ->  Finalize GroupAggregate  (cost=156104.67..190882.92 rows=117141 width=90) (actual time=269.130..440.977 rows=122907 loops=1)
+               Group Key: game_events.run_id, game_events.floor, game_events.round, (upper((game_events.difficulty)::text))
+               Buffers: shared hit=16246 read=94764, temp read=17963 written=18000
+               ->  Gather Merge  (cost=156104.67..184957.16 rows=178460 width=90) (actual time=269.123..396.583 rows=149775 loops=1)
+                     Workers Planned: 2
+                     Workers Launched: 2
+                     Buffers: shared hit=16246 read=94764, temp read=17963 written=18000
+                     ->  Partial GroupAggregate  (cost=155104.65..163358.42 rows=89230 width=90) (actual time=255.379..336.059 rows=49925 loops=3)
+                           Group Key: game_events.run_id, game_events.floor, game_events.round, (upper((game_events.difficulty)::text))
+                           Buffers: shared hit=16246 read=94764, temp read=17963 written=18000
+                           ->  Sort  (cost=155104.65..155327.72 rows=89230 width=546) (actual time=255.303..273.782 rows=81929 loops=3)
+                                 Sort Key: game_events.run_id, game_events.floor, game_events.round, (upper((game_events.difficulty)::text))
+                                 Sort Method: external merge  Disk: 50280kB
+                                 Buffers: shared hit=16246 read=94764, temp read=17963 written=18000
+                                 Worker 0:  Sort Method: external merge  Disk: 46136kB
+                                 Worker 1:  Sort Method: external merge  Disk: 47288kB
+                                 ->  Parallel Seq Scan on game_events  (cost=0.00..125808.60 rows=89230 width=546) (actual time=8.701..167.152 rows=81929 loops=3)
+                                       Filter: ((run_id IS NOT NULL) AND (floor IS NOT NULL) AND (round IS NOT NULL) AND ((event_type)::text = ANY ('{ROUND_ENTER,ROUND_CLEAR,PLAYER_DEATH}'::text[])) AND (LEAST(client_time, server_time) >= '2026-11-30 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                                       Rows Removed by Filter: 411384
+                                       Buffers: shared hit=16142 read=94764
+ Planning:
+   Buffers: shared hit=67 read=13
+ Planning Time: 0.300 ms
+ JIT:
+   Functions: 34
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 2.634 ms, Inlining 0.000 ms, Optimization 1.141 ms, Emission 24.866 ms, Total 28.641 ms
+ Execution Time: 463.792 ms
+(36 rows)
+
+
+===== floors.rows_by_difficulty =====
+                                                                                                                                                                                                         QUERY PLAN                                                                                                                                                                                                         
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=196653.04..196682.33 rows=11714 width=154) (actual time=513.684..517.796 rows=36 loops=1)
+   Sort Key: (upper((game_events.difficulty)::text)), game_events.floor, (CASE WHEN ((game_events.round)::text ~ '^[0-9]+$'::text) THEN (game_events.round)::integer ELSE NULL::integer END), game_events.round
+   Sort Method: quicksort  Memory: 28kB
+   Buffers: shared hit=16247 read=94763, temp read=17957 written=17995
+   ->  HashAggregate  (cost=195568.56..195861.41 rows=11714 width=154) (actual time=513.599..517.757 rows=36 loops=1)
+         Group Key: (upper((game_events.difficulty)::text)), game_events.floor, game_events.round
+         Batches: 1  Memory Usage: 417kB
+         Buffers: shared hit=16247 read=94763, temp read=17957 written=17995
+         ->  Finalize GroupAggregate  (cost=156104.67..190882.92 rows=117141 width=90) (actual time=318.014..493.380 rows=122907 loops=1)
+               Group Key: game_events.run_id, game_events.floor, game_events.round, (upper((game_events.difficulty)::text))
+               Buffers: shared hit=16247 read=94763, temp read=17957 written=17995
+               ->  Gather Merge  (cost=156104.67..184957.16 rows=178460 width=90) (actual time=318.005..449.597 rows=149292 loops=1)
+                     Workers Planned: 2
+                     Workers Launched: 2
+                     Buffers: shared hit=16247 read=94763, temp read=17957 written=17995
+                     ->  Partial GroupAggregate  (cost=155104.65..163358.42 rows=89230 width=90) (actual time=305.623..385.970 rows=49764 loops=3)
+                           Group Key: game_events.run_id, game_events.floor, game_events.round, (upper((game_events.difficulty)::text))
+                           Buffers: shared hit=16247 read=94763, temp read=17957 written=17995
+                           ->  Sort  (cost=155104.65..155327.72 rows=89230 width=546) (actual time=305.550..323.871 rows=81929 loops=3)
+                                 Sort Key: game_events.run_id, game_events.floor, game_events.round, (upper((game_events.difficulty)::text))
+                                 Sort Method: external merge  Disk: 50472kB
+                                 Buffers: shared hit=16247 read=94763, temp read=17957 written=17995
+                                 Worker 0:  Sort Method: external merge  Disk: 44320kB
+                                 Worker 1:  Sort Method: external merge  Disk: 48864kB
+                                 ->  Parallel Seq Scan on game_events  (cost=0.00..125808.60 rows=89230 width=546) (actual time=9.915..230.881 rows=81929 loops=3)
+                                       Filter: ((run_id IS NOT NULL) AND (floor IS NOT NULL) AND (round IS NOT NULL) AND (difficulty IS NOT NULL) AND ((event_type)::text = ANY ('{ROUND_ENTER,ROUND_CLEAR,PLAYER_DEATH}'::text[])) AND (LEAST(client_time, server_time) >= '2026-11-30 00:00:00+09'::timestamp with time zone) AND (LEAST(client_time, server_time) < '2026-12-07 00:00:00+09'::timestamp with time zone))
+                                       Rows Removed by Filter: 411384
+                                       Buffers: shared hit=16143 read=94763
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.185 ms
+ JIT:
+   Functions: 34
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 2.423 ms, Inlining 0.000 ms, Optimization 1.159 ms, Emission 28.470 ms, Total 32.053 ms
+ Execution Time: 521.315 ms
+(36 rows)
+
+
+===== users.search =====
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=123875.12..123875.25 rows=50 width=24) (actual time=186.737..190.672 rows=1 loops=1)
+   Buffers: shared hit=16227 read=94753
+   ->  Sort  (cost=123875.12..123876.10 rows=392 width=24) (actual time=184.260..188.193 rows=1 loops=1)
+         Sort Key: (max(LEAST(client_time, server_time))) DESC
+         Sort Method: quicksort  Memory: 25kB
+         Buffers: shared hit=16227 read=94753
+         ->  GroupAggregate  (cost=122901.64..123862.10 rows=392 width=24) (actual time=184.250..188.183 rows=1 loops=1)
+               Group Key: user_id
+               Buffers: shared hit=16227 read=94753
+               ->  Gather Merge  (cost=122901.64..123765.47 rows=7417 width=43) (actual time=178.321..186.164 rows=28780 loops=1)
+                     Workers Planned: 2
+                     Workers Launched: 2
+                     Buffers: shared hit=16227 read=94753
+                     ->  Sort  (cost=121901.61..121909.34 rows=3090 width=43) (actual time=166.323..166.866 rows=9593 loops=3)
+                           Sort Key: user_id, run_id
+                           Sort Method: quicksort  Memory: 1113kB
+                           Buffers: shared hit=16227 read=94753
+                           Worker 0:  Sort Method: quicksort  Memory: 1018kB
+                           Worker 1:  Sort Method: quicksort  Memory: 1031kB
+                           ->  Parallel Seq Scan on game_events  (cost=0.00..121722.49 rows=3090 width=43) (actual time=4.085..162.609 rows=9593 loops=3)
+                                 Filter: ((user_id IS NOT NULL) AND (((user_id)::character varying)::text ~~ '-730%'::text))
+                                 Rows Removed by Filter: 483720
+                                 Buffers: shared hit=16153 read=94753
+ Planning:
+   Buffers: shared hit=6
+ Planning Time: 0.099 ms
+ JIT:
+   Functions: 16
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 1.016 ms, Inlining 0.000 ms, Optimization 0.589 ms, Emission 13.473 ms, Total 15.077 ms
+ Execution Time: 191.300 ms
+(31 rows)
+
+
+===== users.summary =====
+                                                                       QUERY PLAN                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=77013.12..77013.13 rows=1 width=32) (actual time=47.415..51.071 rows=1 loops=1)
+   Buffers: shared hit=1892 read=10574, temp read=1898 written=1900
+   ->  Gather Merge  (cost=72760.07..76261.52 rows=30064 width=524) (actual time=38.373..48.400 rows=28780 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=1892 read=10574, temp read=1898 written=1900
+         ->  Sort  (cost=71760.05..71791.37 rows=12527 width=524) (actual time=27.629..28.961 rows=9593 loops=3)
+               Sort Key: run_id
+               Sort Method: external merge  Disk: 7384kB
+               Buffers: shared hit=1892 read=10574, temp read=1898 written=1900
+               Worker 0:  Sort Method: external merge  Disk: 3832kB
+               Worker 1:  Sort Method: external merge  Disk: 3968kB
+               ->  Parallel Bitmap Heap Scan on game_events  (cost=697.42..67949.91 rows=12527 width=524) (actual time=1.735..20.418 rows=9593 loops=3)
+                     Recheck Cond: (user_id = '-7303229082110771167'::bigint)
+                     Heap Blocks: exact=7005
+                     Buffers: shared hit=1876 read=10574
+                     ->  Bitmap Index Scan on idx_ge_user_id  (cost=0.00..689.91 rows=30064 width=0) (actual time=3.401..3.401 rows=28780 loops=1)
+                           Index Cond: (user_id = '-7303229082110771167'::bigint)
+                           Buffers: shared read=114
+ Planning Time: 0.085 ms
+ Execution Time: 51.694 ms
+(21 rows)
+
+
+===== users.max_floor =====
+                                                                          QUERY PLAN                                                                           
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=68592.45..68592.45 rows=1 width=10) (actual time=18.072..18.074 rows=1 loops=1)
+   Buffers: shared hit=12450
+   ->  Sort  (cost=68592.45..68647.45 rows=22001 width=10) (actual time=18.070..18.071 rows=1 loops=1)
+         Sort Key: floor DESC, (CASE WHEN ((round)::text ~ '^[0-9]+$'::text) THEN (round)::integer ELSE NULL::integer END) DESC, round DESC
+         Sort Method: top-N heapsort  Memory: 25kB
+         Buffers: shared hit=12450
+         ->  Bitmap Heap Scan on game_events  (cost=695.41..68482.44 rows=22001 width=10) (actual time=2.606..16.290 rows=24174 loops=1)
+               Recheck Cond: (user_id = '-7303229082110771167'::bigint)
+               Filter: ((floor IS NOT NULL) AND (round IS NOT NULL) AND ((event_type)::text = ANY ('{ROUND_ENTER,ROUND_CLEAR,PLAYER_DEATH,RUN_END}'::text[])))
+               Rows Removed by Filter: 4606
+               Heap Blocks: exact=12336
+               Buffers: shared hit=12450
+               ->  Bitmap Index Scan on idx_ge_user_id  (cost=0.00..689.91 rows=30064 width=0) (actual time=1.400..1.400 rows=28780 loops=1)
+                     Index Cond: (user_id = '-7303229082110771167'::bigint)
+                     Buffers: shared hit=114
+ Planning:
+   Buffers: shared hit=9
+ Planning Time: 0.220 ms
+ Execution Time: 18.098 ms
+(19 rows)
+
+
+===== users.avg_run_time =====
+                                                                             QUERY PLAN                                                                             
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=9886.67..9886.68 rows=1 width=8) (actual time=20.354..20.356 rows=1 loops=1)
+   Buffers: shared hit=4474 read=367
+   ->  GroupAggregate  (cost=9879.09..9884.14 rows=202 width=16) (actual time=19.724..20.286 rows=1831 loops=1)
+         Group Key: game_events.run_id
+         Buffers: shared hit=4474 read=367
+         ->  Sort  (cost=9879.09..9879.60 rows=202 width=497) (actual time=19.717..19.823 rows=1831 loops=1)
+               Sort Key: game_events.run_id
+               Sort Method: quicksort  Memory: 1694kB
+               Buffers: shared hit=4474 read=367
+               ->  Bitmap Heap Scan on game_events  (cost=2623.07..9871.36 rows=202 width=497) (actual time=15.563..19.325 rows=1831 loops=1)
+                     Recheck Cond: ((user_id = '-7303229082110771167'::bigint) AND ((event_type)::text = 'RUN_END'::text))
+                     Rows Removed by Index Recheck: 7564
+                     Filter: ((run_id IS NOT NULL) AND ((payload ->> 'elapsedMs'::text) ~ '^[0-9]+$'::text))
+                     Heap Blocks: exact=4360
+                     Buffers: shared hit=4474 read=367
+                     ->  BitmapAnd  (cost=2623.07..2623.07 rows=2022 width=0) (actual time=15.126..15.128 rows=0 loops=1)
+                           Buffers: shared hit=114 read=367
+                           ->  Bitmap Index Scan on idx_ge_user_id  (cost=0.00..689.91 rows=30064 width=0) (actual time=0.957..0.957 rows=28780 loops=1)
+                                 Index Cond: (user_id = '-7303229082110771167'::bigint)
+                                 Buffers: shared hit=114
+                           ->  Bitmap Index Scan on idx_ge_type_event_time  (cost=0.00..1932.81 rows=99784 width=0) (actual time=13.286..13.287 rows=94948 loops=1)
+                                 Index Cond: ((event_type)::text = 'RUN_END'::text)
+                                 Buffers: shared read=367
+ Planning Time: 0.093 ms
+ Execution Time: 20.383 ms
+(25 rows)
+
+
+===== users.events =====
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.43..178.05 rows=50 width=546) (actual time=0.012..0.027 rows=50 loops=1)
+   Buffers: shared hit=19
+   ->  Index Scan Backward using idx_ge_user_id on game_events  (cost=0.43..106803.79 rows=30064 width=546) (actual time=0.012..0.024 rows=50 loops=1)
+         Index Cond: (user_id = '-7303229082110771167'::bigint)
+         Buffers: shared hit=19
+ Planning Time: 0.072 ms
+ Execution Time: 0.036 ms
+(7 rows)
+
+
+===== status.collection =====
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=125813.14..125813.15 rows=1 width=24) (actual time=111.886..116.141 rows=1 loops=1)
+   Buffers: shared hit=15679 read=95227
+   ->  Gather  (cost=125812.92..125813.13 rows=2 width=24) (actual time=111.754..116.128 rows=3 loops=1)
+         Workers Planned: 2
+         Workers Launched: 2
+         Buffers: shared hit=15679 read=95227
+         ->  Partial Aggregate  (cost=124812.92..124812.93 rows=1 width=24) (actual time=102.311..102.312 rows=1 loops=3)
+               Buffers: shared hit=15679 read=95227
+               ->  Parallel Seq Scan on game_events  (cost=0.00..117086.85 rows=618085 width=8) (actual time=0.024..67.859 rows=493313 loops=3)
+                     Buffers: shared hit=15679 read=95227
+ Planning Time: 0.027 ms
+ JIT:
+   Functions: 11
+   Options: Inlining false, Optimization false, Expressions true, Deforming true
+   Timing: Generation 0.843 ms, Inlining 0.000 ms, Optimization 0.485 ms, Emission 8.089 ms, Total 9.417 ms
+ Execution Time: 116.467 ms
+(16 rows)
+
