@@ -13,9 +13,11 @@
 \set ON_ERROR_STOP on
 
 -- 안전장치: 이미 흩어 둔 DB나 실제 로그 DB(8월부터 쌓임)에서 실행하면 멈춘다.
+-- k6 한 번 분량은 몇 분 안에 쌓이므로, 받은 시각의 폭이 하루를 넘으면 k6만 들어 있는 DB가 아니다.
+-- (now() 기준으로 보면 k6를 돌린 다음 날에는 흩기를 못 하게 된다.)
 DO $$
 BEGIN
-    IF (SELECT min(server_time) FROM game_events) < now() - interval '1 day' THEN
+    IF (SELECT max(server_time) - min(server_time) FROM game_events) > interval '1 day' THEN
         RAISE EXCEPTION '하루보다 오래된 로그가 있습니다. 이미 흩어 두었거나 테스트 DB가 아닙니다.';
     END IF;
 END $$;

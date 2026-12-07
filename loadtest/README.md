@@ -256,6 +256,80 @@ docker exec chronos-postgres pg_restore -U postgres -d chronos --clean --if-exis
 docker exec chronos-postgres psql -U postgres -d chronos -c "ANALYZE game_events;"
 ```
 
+## 인덱스 실험 — 측정
+
+"실험 데이터 고정"을 마친 상태에서 시작합니다. 명령은 전부 저장소 루트 기준입니다.
+
+### 1. 조회 쪽: 쿼리별 DB 시간
+
+어드민 API가 쓰는 쿼리 18개를 `EXPLAIN (ANALYZE, BUFFERS)`로 돌립니다. 읽는 법은 `explain-queries.sql` 맨 위 주석에 있습니다.
+**두 번 돌리고 두 번째 결과를 씁니다.** 첫 번째는 디스크에서 읽느라 느리게 나옵니다.
+
+```powershell
+docker cp loadtest/explain-queries.sql chronos-postgres:/tmp/explain-queries.sql
+```
+
+```powershell
+docker exec chronos-postgres psql -U postgres -d chronos -f /tmp/explain-queries.sql -o /tmp/explain.txt
+```
+
+```powershell
+New-Item -ItemType Directory -Force loadtest/results
+```
+
+```powershell
+docker cp chronos-postgres:/tmp/explain.txt loadtest/results/explain-0-before.txt
+```
+
+쿼리 이름과 실행 시간만 모아 봅니다.
+
+```powershell
+Select-String -Path loadtest/results/explain-0-before.txt -Pattern "=====|Execution Time"
+```
+
+### 2. 조회 쪽: API 응답 시간
+
+```powershell
+powershell -ExecutionPolicy Bypass -File loadtest/measure-api.ps1
+```
+
+### 3. 인덱스를 하나씩 넣고 1·2를 다시
+
+한 번에 하나씩 넣어야 어느 인덱스가 어디에 효과를 냈는지 갈라 볼 수 있습니다.
+`\timing`은 만드는 데 걸린 시간을 보여줍니다. 넣은 뒤에는 결과 파일 이름의 번호를 올려 저장합니다(`explain-1-...txt`).
+
+```powershell
+docker exec chronos-postgres psql -U postgres -d chronos -c "\timing on" -c "CREATE INDEX idx_ge_client_time ON game_events (client_time);" -c "ANALYZE game_events;"
+```
+
+후보와 가설:
+
+| 순서 | 인덱스 | 기대 |
+|---|---|---|
+| 1 | `(client_time)` | **효과 없음.** 쿼리 조건이 `LEAST(client_time, server_time)`라 컬럼 인덱스를 못 씀. 일부러 넣어 Seq Scan이 그대로인 걸 확인 |
+| 2 | `((LEAST(client_time, server_time)))` | 오늘·최근 7일 같은 시간 범위 쿼리 |
+| 3 | `(user_id, id)` | 유저 요약·최고 도달·평균 런 시간·이벤트 목록 |
+| 4 | `(event_type, (LEAST(client_time, server_time)))` | 이벤트 종류 + 시간 범위 (런 시작 수, DAU) — 2번과 비교 |
+| 5 | `(server_time)` | 수집 상태의 "오늘 받은 건수" (같은 쿼리의 전체 건수는 그대로 전체 스캔) |
+
+인덱스로 안 되는 쿼리: 최근 유저 10명(유저 전체를 묶어야 함), 유저 검색(`CAST ... LIKE`), 전체 건수(`COUNT(*)`).
+
+인덱스 크기:
+
+```powershell
+docker exec chronos-postgres psql -U postgres -d chronos -c "\di+ game_events*"
+```
+
+인덱스를 지우고 처음으로 돌아가려면 "되살리기"를 합니다.
+
+### 4. 쓰기 쪽: 인덱스가 있을 때 수집 처리량
+
+1단계 기준선과 조건을 맞춥니다. 빈 DB에 인덱스만 먼저 만든 뒤 같은 k6 명령을 돌립니다.
+
+1. "테스트 데이터 비우기"로 볼륨을 지우고 테스트 스택을 켭니다. `Started Application`을 확인합니다.
+2. 최종으로 고른 인덱스를 3번의 `CREATE INDEX` 명령으로 만듭니다. 빈 테이블이라 바로 끝납니다.
+3. `k6 run loadtest/ingest.js` 결과를 1단계 기준선과 비교해 결과 표에 적습니다.
+
 ## 실험 손잡이
 
 | 환경변수 | 기본값 | 대상 |
@@ -287,3 +361,69 @@ docker exec chronos-postgres psql -U postgres -d chronos -c "ANALYZE game_events
 | 날짜 | DB 상태 | `/stats/overview` | `/stats/floors` | 메모 |
 |---|---|---|---|---|
 | 2026-11-16 | 65만 건 (98%가 오늘), 인덱스는 PK뿐 | 2.0~4.5s | 1.8s | overview의 쿼리 8개가 모두 테이블 전체 스캔. 난이도별 집계 1.0s, 시간대별 0.4s, 최근 유저 0.3s |
+
+### 인덱스 실험 (2026-12-06)
+
+조건: 로그 148만 건(900MB, 11/6~12/6에 흩어 둠, "오늘" 데이터는 1.5%), 서버·DB 각 2 CPU 2g.
+쿼리 시간은 `explain-queries.sql`을 두 번 돌린 뒤 두 번째 값, API는 데운 뒤 5번 잰 중간값.
+원본은 `results/` (`explain-N-*.txt`, `api-N-*.txt`, `k6-*.txt`).
+
+**인덱스를 하나씩 넣은 순서와 API 중간값 (ms)**
+
+| 단계 | 넣은 인덱스 (크기, 만드는 시간) | overview | floors | users/{id} | users/{id}/events |
+|---|---|---|---|---|---|
+| 0 | 없음 (PK 32MB) | 1620 | 1282 | 364 | 20 |
+| 1 | `(client_time)` 14MB, 0.6s | 1702 | 1679 | 384 | 18 |
+| 2 | 1을 지우고 `((LEAST(client_time, server_time)))` 14MB, 0.5s | 726 | **2032** | 440 | 18 |
+| 3 | + `(user_id, id)` 45MB, 0.7s | 692 | 1913 | 15 | 9 |
+| 4 | + `(event_type, (LEAST(client_time, server_time)))` 34MB, 1.1s | 582 | 1592 | 22 | 9 |
+| 5 | + `(server_time)` 32MB, 0.5s | 569 | 1628 | 22 | 9 |
+| 6 | 5를 지우고 `plan_cache_mode = force_custom_plan` | **572** | **1043** | **27** | **11** |
+
+**쿼리별 DB 시간 (ms, 0단계 → 4단계)**
+
+| 쿼리 | 전 | 후 | 탄 인덱스 |
+|---|---|---|---|
+| 오늘 런 시작 수 | 124.6 | 2.8 | `(event_type, LEAST)` |
+| 오늘 완주 수 | 160.4 | 1.5 | `(event_type, LEAST)` |
+| 오늘 시간대별 | 168.5 | 20.8 | `LEAST` |
+| 오늘 난이도별 | 191.6 | 39.4 | `LEAST` |
+| 오늘 플레이 수 | 118.9 | 16~42 | `LEAST` |
+| 최근 7일 런 시작 수 (층별 통계) | 126.2 | 42.0 | `(event_type, LEAST)` |
+| 유저 요약 | 131.2 | 53~73 | `(user_id, id)` |
+| 유저 최고 도달 | 158.9 | 17.3 | `(user_id, id)` |
+| 유저 평균 런 시간 | 121.4 | 11.5~20 | `(user_id, id)` |
+| 최근 접속 유저 10명 | 777 | 650 | 없음 (유저 전체를 묶음) |
+| 층별 집계 (7일) | 641 | 468 | 없음 (7일 = 전체의 21%, 전체 스캔이 맞음) |
+| 유저 검색 (`CAST ... LIKE`) | 151 | 139 | 없음 |
+| 수집 상태 (`COUNT(*)` 포함) | 186 | 148 | 없음 |
+
+DAU 관련 두 쿼리는 k6가 `ACCOUNT_LOGIN`을 보내지 않아 0건이라 비교에서 뺐다.
+
+**알게 된 것**
+
+1. **컬럼에 건 인덱스는 식으로 감싼 조건에 안 쓰인다.** 집계 조건이 `LEAST(client_time, server_time) >= ?`라
+   `client_time` 인덱스(1단계)는 어느 쿼리에서도 쓰이지 않았다. 같은 식으로 만든 표현식 인덱스(2단계)를 넣자
+   오늘 범위 쿼리가 120~190ms → 13~60ms.
+2. **인덱스를 넣었더니 층별 통계가 느려졌다 (1.28s → 2.03s).** psql에서는 전체 스캔을 고르는데 앱에서만 느렸다.
+   pgjdbc는 같은 SQL을 5번 넘게 실행하면 서버 쪽 prepared statement로 바꾸고, PostgreSQL은 그 뒤 값을 보지 않는
+   일반 계획(generic plan)을 고를 수 있다. 일반 계획은 7일 범위를 0.5%(7,399행)로 추정해 인덱스를 골랐지만 실제로는
+   21%(31.7만 행)였다. `PREPARE`로 재현: 일반 계획 271ms, 값을 보고 세운 계획 102ms.
+   `plan_cache_mode = force_custom_plan`으로 매번 값을 보고 계획을 세우게 하자 1.04s (인덱스 전보다 빠름).
+3. **인덱스로 안 되는 쿼리가 overview 시간의 대부분이다.** 최근 접속 유저 10명이 650ms로, overview 572ms 대부분을
+   차지한다(쿼리 8개 중 나머지는 합쳐 100ms 남짓). 쿼리를 바꾸거나 유저별 요약 테이블을 둬야 줄어든다.
+4. `server_time` 인덱스는 효과가 없었다. 수집 상태 쿼리가 오늘 건수와 함께 전체 건수도 세기 때문.
+
+**쓰기 비용: 인덱스 3개를 넣은 뒤 수집 처리량**
+
+빈 DB에 최종 인덱스 3개(`LEAST`, `(user_id, id)`, `(event_type, LEAST)`)만 만들고 1단계와 같은 k6 명령을 돌렸다.
+같은 PC라도 시간대에 따라 수치가 흔들려서(오전 기준선 284.6/s), 인덱스 없는 쪽도 이어서 다시 쟀다.
+
+| 인덱스 | 요청/s | p95 | 평균 | 최대 | 실패율 | 4분 20초 동안 쌓인 로그 |
+|---|---|---|---|---|---|---|
+| PK만 | 259.9 | 1.47s | 547ms | 3.71s | 0% | 135만 건 |
+| PK + 3개 | 214.8 (**-17%**) | 2.02s (**+37%**) | 663ms | 14.96s | 0% | 112만 건 |
+
+로그 한 건을 넣을 때마다 인덱스 3개도 같이 고쳐야 해서 처리량이 17% 줄었다.
+그래도 214.8 요청/s × 20건 = 초당 로그 4,300건이고, 실제 클라(15초마다 한 번)로 치면 3,200대 분량이다.
+조회는 overview 2.8배, 유저 상세 13배 빨라졌으므로 이 비용은 받아들인다.
