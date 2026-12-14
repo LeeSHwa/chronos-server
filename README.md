@@ -18,14 +18,6 @@
 - 게임 클라이언트(Unity)가 보낸 플레이 로그 수집·저장, 어드민 대시보드에서 집계
 - Oracle Cloud(ARM) 서버에서 운영 중. 캡스톤 전시에서 실제 플레이 로그 수집
 
-## 아키텍처
-
-![아키텍처](docs/images/architecture.png)
-
-- 게임 클라이언트: 플레이 로그를 15초마다 최대 20건씩 묶어 `POST /api/v1/logs`로 전송
-- 어드민 대시보드: nginx가 HTML·JS 제공, 브라우저가 Spring Boot의 어드민 API 직접 호출
-- PostgreSQL: 같은 서버 안에서만 접근 가능, 외부 미공개
-
 ## 기능
 
 | 화면 | 내용 |
