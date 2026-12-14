@@ -1,152 +1,48 @@
 # Chronos 로그 서버
 
-로그라이크 게임 **Chronos**의 플레이 로그를 수집하고, 운영자가 보는 어드민 대시보드로 집계해 보여주는 서버.
+로그라이크 게임 [Convergent Chrono](https://store.steampowered.com/app/5000900/Convergent_Chrono/)의 플레이 로그 수집 서버와 어드민 대시보드
 
-`Java 21` · `Spring Boot 4` · `JdbcTemplate` · `PostgreSQL 16` · `Docker Compose` · `nginx` · `k6`
+![Java](https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring_Boot-4-6DB33F?logo=springboot&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
+![Nginx](https://img.shields.io/badge/Nginx-009639?logo=nginx&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=black)
+![Chart.js](https://img.shields.io/badge/Chart.js-FF6384?logo=chartdotjs&logoColor=white)
+![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-06B6D4?logo=tailwindcss&logoColor=white)
+![Oracle Cloud](https://img.shields.io/badge/Oracle_Cloud-F80000?logo=oracle&logoColor=white)
 
-캡스톤 디자인 4인 팀 프로젝트에서 서버와 어드민 대시보드를 맡았다. Oracle Cloud(ARM) 서버에서 운영하고 있고, 캡스톤 전시에서 실제 플레이 로그를 수집했다.
+## 개요
 
----
+- 캡스톤 디자인 4인 팀 프로젝트. 서버, 어드민 대시보드 담당
+- 게임 클라이언트(Unity)가 보낸 플레이 로그 수집·저장, 어드민 대시보드에서 집계
+- Oracle Cloud(ARM) 서버에서 운영 중. 캡스톤 전시에서 실제 플레이 로그 수집
 
-## 무엇을 하나
+## 아키텍처
 
-게임 클라이언트는 플레이 중 일어난 일을 로그로 남겨 15초마다 최대 20건씩 묶어 보낸다. 서버는 이를 저장하고, 어드민 대시보드는 집계해서 보여준다.
+![아키텍처](docs/images/architecture.png)
 
-```
-[게임(Unity)] ──POST /api/v1/logs──┐
-                                  ├──▶ [Spring Boot :8080] ──▶ [PostgreSQL :5432]
-[어드민 웹 :8081] ──GET /api/admin/*─┘
-```
+- 게임 클라이언트: 플레이 로그를 15초마다 최대 20건씩 묶어 `POST /api/v1/logs`로 전송
+- 어드민 대시보드: nginx가 HTML·JS 제공, 브라우저가 Spring Boot의 어드민 API 직접 호출
+- PostgreSQL: 같은 서버 안에서만 접근 가능, 외부 미공개
+
+## 기능
 
 | 화면 | 내용 |
 |---|---|
-| 대시보드 | 오늘 접속자 수와 시작·완주한 판 수, 최근 14일 접속자 추이, 시간대별·난이도별 플레이 |
+| 대시보드 | 오늘 접속자 수, 시작·완주한 판 수, 최근 14일 접속자 추이, 시간대별·난이도별 플레이 |
 | 통계 | 층·스테이지별 진입, 클리어율, 평균 클리어 시간, 사망 |
-| 유저 | 기기별 검색, 판 수, 최고 도달 층, 평균 판 시간, 이벤트 기록(사망 원인, 재화 등) |
-| 수집 상태 | 마지막으로 로그를 받은 시각, 오늘 받은 건수와 전체 건수 |
+| 유저 | 기기별 검색, 판 수, 최고 도달 층, 평균 판 시간, 이벤트 기록 |
+| 수집 상태 | 마지막 수신 시각, 오늘·전체 수신 건수 |
 
----
-
-## 설계
-
-### 로그 한 건 = 공통 컬럼 + JSONB
-
-이벤트는 9종이고, 종류마다 담기는 값이 다르다. 클리어 이벤트는 클리어 시간과 재화를, 사망 이벤트는 사망 원인과 가해자를 담는다.
-
-- 누가·언제·어느 판·몇 층 같은 공통 필드는 일반 컬럼으로 둬서 필터와 집계에 바로 쓴다
-- 이벤트마다 다른 상세는 `payload` JSONB 한 칸에 담는다 ([schema.sql](server/src/main/resources/schema.sql))
-- 클라이언트 로그 명세가 v0.5에서 v0.6으로 바뀌는 동안 수집 쪽 서버 코드는 바꾸지 않았다
-
-대가로 payload 안의 값은 DB가 타입을 지켜주지 않는다. 숫자로 집계하는 값은 쿼리에서 숫자인지 먼저 검사한다.
-
-### 이벤트 시각은 클라이언트 시각 우선
-
-클라이언트는 서버에 연결되지 않으면 로그를 내부 큐에 쌓아 두고, 연결되는 순간 한꺼번에 보낸다.
-
-8월부터 매주 QA를 하며 쌓인 로그 약 1,500건이 서버를 연결하자 한 번에 들어왔다. 대시보드는 서버가 받은 시각(`server_time`) 기준으로 집계하고 있어서, 몇 달 치 플레이가 전부 그날 일어난 것처럼 보였다.
-
-집계 기준을 `LEAST(client_time, server_time)`로 바꿨다.
-
-| 상황 | 쓰이는 시각 |
-|---|---|
-| 정상, 또는 큐에 쌓였다가 늦게 도착 | 클라이언트 시각 (로그를 만든 시각이 받은 시각보다 이르다) |
-| 클라이언트가 시각을 보내지 않음 | 서버 시각 (PostgreSQL의 `LEAST`는 NULL을 무시한다) |
-| 클라이언트 시계가 미래로 틀어짐 | 서버 시각 (받기 전에 만들어졌어야 하니 미래 시각은 시계 오류) |
-
----
-
-## 성능 측정
-
-로그가 쌓였을 때 대시보드가 얼마나 느려지는지, 인덱스를 넣으면 수집이 얼마나 느려지는지 k6로 쟀다. 절차와 원본 결과는 [loadtest/](loadtest/README.md).
-
-조건: 로그 148만 건(900MB), 서버와 DB 컨테이너 각각 2 CPU · 2GB
-
-**조회.** 처음에는 기본 키 인덱스뿐이라 대시보드 쿼리가 전부 테이블 전체를 훑었다.
-
-- `client_time` 인덱스는 효과가 없었다. 집계 조건이 `LEAST(...)` 계산식이라 컬럼에 건 인덱스를 쓰지 못한다
-- 같은 식으로 만든 표현식 인덱스를 넣자 '오늘' 범위 쿼리가 120~190ms에서 13~60ms로 줄었다
-- 인덱스 3개(시각 표현식, 유저, 이벤트 종류 + 시각)를 넣은 뒤 API 응답 시간(중간값)
-
-| API | 전 | 후 |
-|---|---|---|
-| 대시보드 (`/stats/overview`) | 1,620ms | 582ms |
-| 유저 상세 (`/users/{id}`) | 364ms | 22ms |
-
-**수집.** 로그 한 건을 넣을 때마다 인덱스 3개도 같이 고쳐야 한다.
-
-| 인덱스 | 요청/s | p95 |
-|---|---|---|
-| 기본 키만 | 259.9 | 1.47s |
-| 기본 키 + 3개 | 214.8 (-17%) | 2.02s |
-
-요청 하나에 로그 20건이라 초당 로그 4,300건이다. 실제 클라이언트(15초에 한 번)로 치면 3,200대 분량이라 이 비용은 받아들였다.
-
----
-
-## 구성
-
-| 폴더 | 내용 | 포트 |
-|---|---|---|
-| `server/` | 로그 수집 + 어드민 API (Spring Boot, JdbcTemplate) | 8080 |
-| `admin-web/` | 어드민 대시보드 (Vanilla JS, Chart.js, 빌드 도구 없음) | 8081 |
-| `loadtest/` | k6 부하 테스트 스크립트, 쿼리 실행 계획, 결과 | |
-| `docs/` | 로그 명세, 시스템 구조, 실행 가이드 | |
-| `docker-compose.yml` | DB · 서버 · 웹을 한 번에 띄우는 설정 | 5432 (DB, 로컬에서만) |
-
----
-
-## 실행
-
-Docker만 있으면 된다. 이미지는 실행하는 머신에서 빌드하므로 JDK나 Gradle은 필요 없고, ARM 서버에서도 같은 명령으로 뜬다.
-
-`.env`를 만들고 `POSTGRES_PASSWORD`를 채운다.
-
-```bash
-cp .env.example .env
-```
-
-```bash
-docker compose build
-```
-
-```bash
-docker compose up -d
-```
-
-http://localhost:8081 에서 대시보드를 연다. 끌 때는 `docker compose down`. DB 데이터는 `chronos-pgdata` 볼륨에 남는다.
-
-백업, 초기화, 오프라인 실행은 [getting-started.md](docs/getting-started.md).
-
-### 로그 보내기
-
-- 엔드포인트: `POST http://<서버>:8080/api/v1/logs`
-- 형식: [클라이언트 로그 명세 v0.6](docs/chronos-client-log-spec-v0.6.html)
-- 요청 예시: [server/test.http](server/test.http)
-
-### 더미 데이터
-
-서버를 `local` 프로필로 실행하면 부팅할 때 30일치 더미 로그(v0.6 형식)를 넣는다. 실제 로그와 섞이므로 운영 DB에서는 켜지 않는다. `docker compose`로 띄울 때는 켜지지 않는다.
-
----
+<!-- 화면 캡처 추가 예정 -->
 
 ## 문서
 
 | 문서 | 내용 |
 |---|---|
-| [chronos-client-log-spec-v0.6.html](docs/chronos-client-log-spec-v0.6.html) | 클라이언트 로그 명세. 이벤트와 payload의 기준 |
-| [architecture.md](docs/architecture.md) | 컨테이너, 포트, 방화벽, 비밀번호 전달 구조 |
-| [getting-started.md](docs/getting-started.md) | 실행, 백업, 오프라인 실행, 문제 해결 |
-| [loadtest/](loadtest/README.md) | 부하 테스트와 인덱스 실험 절차, 결과 |
-| [archive/](docs/archive/) | 지난 명세(로그 v0.5, 어드민 v1)와 설치 가이드 |
-
----
-
-## 남은 과제
-
-| | |
-|---|---|
-| 인덱스 반영 | 부하 테스트로 고른 인덱스 3개가 `schema.sql`에 아직 없다 |
-| 배치 INSERT | 요청 하나의 로그 20건을 한 건씩 넣고, 트랜잭션으로 묶지 않는다. 묶어서 넣고 다시 잰다 |
-| 인증 | 누구나 대시보드를 보고 로그를 보낼 수 있다 |
-| 스키마 마이그레이션 | `schema.sql`이 `CREATE TABLE IF NOT EXISTS`라 기존 테이블에 컬럼을 추가해도 반영되지 않는다 |
-| 어드민 API 명세 | [archive/admin-spec.md](docs/archive/admin-spec.md)는 5월 H2 시절 v1이다 |
+| [클라이언트 로그 명세 v0.6](docs/chronos-client-log-spec-v0.6.html) | 이벤트 종류와 payload 기준 |
+| [시스템 구조](docs/architecture.md) | 컨테이너, 포트, 방화벽, 비밀번호 전달 |
+| [실행 가이드](docs/getting-started.md) | 실행, 백업, 오프라인 실행, 문제 해결 |
+| [부하 테스트](loadtest/README.md) | k6 부하 테스트, 인덱스 실험 절차와 결과 |
+| [지난 명세](docs/archive/) | 로그 명세 v0.5, 어드민 명세 v1, 설치 가이드 |
