@@ -4,7 +4,6 @@
 화면 구성과 API 응답 스키마를 한 세트로 정의.
 
 작성 기준일: 2026-05-17
-선행 문서: [client-log-spec.md](./client-log-spec.md)
 
 ---
 
