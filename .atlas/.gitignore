@@ -1,0 +1,4 @@
+# 빌드 결과물은 model.json에서 다시 만든다
+*
+!.gitignore
+!model.json

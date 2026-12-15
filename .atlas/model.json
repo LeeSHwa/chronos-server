@@ -1,0 +1,313 @@
+{
+  "name": "Chronos 로그 서버",
+  "exclude": [
+    "docs/**",
+    "loadtest/results/**",
+    "**/*.md",
+    "server/gradle/**",
+    "server/gradlew*",
+    "server/src/test/**",
+    ".atlas/**"
+  ],
+  "open": [
+    "world"
+  ],
+  "editorUrl": "",
+  "root": {
+    "id": "world",
+    "kind": "world",
+    "name": "Chronos",
+    "children": [
+      {
+        "id": "game",
+        "kind": "actor",
+        "name": "게임 클라이언트",
+        "summary": "Unity 게임, 플레이 로그를 15초마다 전송"
+      },
+      {
+        "id": "ops",
+        "kind": "actor",
+        "name": "운영자",
+        "summary": "대시보드로 플레이 현황 확인"
+      },
+      {
+        "id": "chronos",
+        "kind": "system",
+        "name": "Chronos 로그 서버",
+        "summary": "게임 로그 수집과 어드민 대시보드",
+        "children": [
+          {
+            "id": "web",
+            "kind": "container",
+            "name": "어드민 웹",
+            "summary": "Vanilla JS 대시보드, nginx :8081",
+            "children": [
+              {
+                "id": "web-pages",
+                "name": "화면들",
+                "summary": "대시보드·통계·유저·서버 상태 페이지",
+                "paths": [
+                  "admin-web/*.html",
+                  "admin-web/assets/page-*.js"
+                ]
+              },
+              {
+                "id": "web-api",
+                "name": "API 호출",
+                "summary": "모든 백엔드 요청이 지나는 곳",
+                "paths": [
+                  "admin-web/assets/api.js"
+                ]
+              },
+              {
+                "id": "web-shell",
+                "name": "공통 셸",
+                "summary": "상단 바, 사이드바, 테마 부팅",
+                "paths": [
+                  "admin-web/assets/shell.js",
+                  "admin-web/assets/boot.js",
+                  "admin-web/assets/app.css"
+                ]
+              },
+              {
+                "id": "web-util",
+                "quiet": true,
+                "name": "표시 도구",
+                "summary": "숫자·시간 포맷, 이름표, 차트 설정",
+                "paths": [
+                  "admin-web/assets/format.js",
+                  "admin-web/assets/catalog.js",
+                  "admin-web/assets/charts.js"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "server",
+            "kind": "container",
+            "name": "서버",
+            "summary": "Spring Boot :8080, 수집과 어드민 API",
+            "children": [
+              {
+                "id": "srv-ingest",
+                "name": "로그 수집",
+                "summary": "게임 로그 배치를 받아 저장",
+                "paths": [
+                  "server/src/main/java/**/LogController.java",
+                  "server/src/main/java/**/LogService.java",
+                  "server/src/main/java/**/repository/*LogRepository.java",
+                  "server/src/main/java/**/domain/**",
+                  "server/src/main/java/**/dto/ClientLogRequest.java",
+                  "server/test.http"
+                ]
+              },
+              {
+                "id": "srv-admin",
+                "name": "어드민 API",
+                "summary": "DAU·층별·유저 집계 조회",
+                "paths": [
+                  "server/src/main/java/**/AdminDashboard*.java",
+                  "server/src/main/java/**/repository/*AdminDashboardRepository.java"
+                ]
+              },
+              {
+                "id": "srv-dto",
+                "name": "응답 모양",
+                "summary": "어드민 화면이 받는 JSON 구조",
+                "paths": [
+                  "server/src/main/java/**/dto/admin/**"
+                ]
+              },
+              {
+                "id": "srv-dummy",
+                "name": "더미 생성기",
+                "summary": "local 프로파일에서 30일치 가짜 로그",
+                "paths": [
+                  "server/src/main/java/**/dummyGenerator/**"
+                ]
+              },
+              {
+                "id": "srv-boot",
+                "name": "부팅·설정",
+                "summary": "앱 시작, DB 접속, 빌드",
+                "paths": [
+                  "server/src/main/java/**/Application.java",
+                  "server/src/main/resources/application.yml",
+                  "server/build.gradle",
+                  "server/settings.gradle",
+                  "server/Dockerfile"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "db",
+            "kind": "datastore",
+            "tables": true,
+            "name": "PostgreSQL",
+            "summary": "game_events 한 테이블에 모든 이벤트"
+          },
+          {
+            "id": "loadtest",
+            "kind": "container",
+            "name": "부하·인덱스 실험",
+            "summary": "k6로 수집 API 부하 테스트",
+            "children": [
+              {
+                "id": "lt-ingest",
+                "name": "수집 부하",
+                "summary": "가상 게임 클라이언트로 로그 폭격",
+                "paths": [
+                  "loadtest/ingest.js",
+                  "docker-compose.loadtest.yml"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "links": [
+    {
+      "from": "game",
+      "to": "server/src/main/java/com/chronos/server/controller/LogController.java",
+      "label": "POST /api/v1/logs"
+    },
+    {
+      "from": "ops",
+      "to": "web",
+      "label": "HTTPS"
+    },
+    {
+      "from": "admin-web/assets/api.js",
+      "to": "server/src/main/java/com/chronos/server/controller/AdminDashboardController.java",
+      "label": "GET /api/admin"
+    },
+    {
+      "from": "admin-web/assets/shell.js",
+      "to": "admin-web/assets/api.js",
+      "label": "Api"
+    },
+    {
+      "from": "loadtest/ingest.js",
+      "to": "server/src/main/java/com/chronos/server/controller/LogController.java",
+      "label": "HTTP"
+    },
+    {
+      "from": "admin-web/assets/page-dashboard.js",
+      "to": "admin-web/assets/api.js",
+      "label": "Api"
+    },
+    {
+      "from": "admin-web/assets/page-dashboard.js",
+      "to": "admin-web/assets/shell.js",
+      "label": "Shell"
+    },
+    {
+      "from": "admin-web/assets/page-stats.js",
+      "to": "admin-web/assets/api.js",
+      "label": "Api"
+    },
+    {
+      "from": "admin-web/assets/page-stats.js",
+      "to": "admin-web/assets/shell.js",
+      "label": "Shell"
+    },
+    {
+      "from": "admin-web/assets/page-status.js",
+      "to": "admin-web/assets/api.js",
+      "label": "Api"
+    },
+    {
+      "from": "admin-web/assets/page-status.js",
+      "to": "admin-web/assets/shell.js",
+      "label": "Shell"
+    },
+    {
+      "from": "admin-web/assets/page-user.js",
+      "to": "admin-web/assets/api.js",
+      "label": "Api"
+    },
+    {
+      "from": "admin-web/assets/page-user.js",
+      "to": "admin-web/assets/shell.js",
+      "label": "Shell"
+    },
+    {
+      "from": "admin-web/assets/page-users.js",
+      "to": "admin-web/assets/api.js",
+      "label": "Api"
+    },
+    {
+      "from": "admin-web/assets/page-users.js",
+      "to": "admin-web/assets/shell.js",
+      "label": "Shell"
+    },
+    {
+      "from": "server/src/main/java/com/chronos/server/repository/JdbcLogRepository.java",
+      "to": "db",
+      "label": "INSERT"
+    },
+    {
+      "from": "server/src/main/java/com/chronos/server/repository/JdbcAdminDashboardRepository.java",
+      "to": "db",
+      "label": "SELECT"
+    },
+    {
+      "from": "server/src/main/java/com/chronos/server/dummyGenerator/DummyLogWriter.java",
+      "to": "db",
+      "label": "INSERT"
+    }
+  ],
+  "labels": [
+    {
+      "from": "server/**",
+      "to": "server/src/main/resources/schema.sql",
+      "label": "SQL"
+    },
+    {
+      "from": "server/**/controller/**",
+      "to": "server/**/service/**",
+      "label": "calls"
+    },
+    {
+      "from": "server/**/service/**",
+      "to": "server/**/repository/**",
+      "label": "calls"
+    }
+  ],
+  "notes": {
+    "LogController.java": "POST /api/v1/logs로 이벤트 배열을 받는다.",
+    "LogService.java": "요청을 도메인으로 바꿔 한 번에 저장.",
+    "LogRepository.java": "로그 저장 인터페이스.",
+    "JdbcLogRepository.java": "JdbcTemplate 배치 INSERT, server_time은 DB가 찍음.",
+    "AdminDashboardController.java": "어드민 GET 엔드포인트 6개.",
+    "AdminDashboardService.java": "기간 검증 후 집계 리포지토리 호출.",
+    "AdminDashboardRepository.java": "어드민 집계 쿼리 인터페이스.",
+    "JdbcAdminDashboardRepository.java": "DAU·층별·유저 집계 SQL 모음.",
+    "ClientLog.java": "game_events 한 행에 해당하는 도메인.",
+    "ClientLogRequest.java": "클라이언트가 보내는 로그 한 건.",
+    "Application.java": "Spring Boot 진입점.",
+    "application.yml": "DB 접속은 환경변수로, schema.sql 자동 실행.",
+    "schema.sql": "game_events 테이블 정의.",
+    "server/build.gradle": "Java 21, Spring Boot 4, Postgres 드라이버.",
+    "server/settings.gradle": "Gradle 프로젝트 이름.",
+    "server/Dockerfile": "서버 jar 빌드·실행 이미지.",
+    "server/test.http": "수집 API 요청 예시.",
+    "admin-web/index.html": "대시보드 첫 화면.",
+    "admin-web/stats.html": "기간별 플레이 통계 화면.",
+    "admin-web/users.html": "유저 검색 화면.",
+    "admin-web/user.html": "유저 상세와 이벤트 목록.",
+    "admin-web/status.html": "서버·수집 상태 화면.",
+    "app.css": "공통 스타일.",
+    "tailwind.js": "Tailwind CSS 런타임(오프라인).",
+    "chart.umd.min.js": "Chart.js 라이브러리(오프라인).",
+    "admin-web/.dockerignore": "이미지에서 뺄 파일.",
+    "docker-compose.yml": "postgres·server·web 세 컨테이너.",
+    "docker-compose.loadtest.yml": "부하 테스트용 스택.",
+    ".env.example": "DB 비밀번호·웹 포트 키 목록.",
+    ".gitignore": "커밋에서 뺄 파일.",
+    "UserSearchDto.java": "유저 검색 결과 목록."
+  }
+}
